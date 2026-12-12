@@ -39,7 +39,7 @@ function gmPanel() {
   if (g.msg) h += `<div class="ok">${esc(g.msg)}</div>`;
   h += `<div class="field"><span>ลิงก์เว็บแอป (Apps Script)</span><input type="url" id="gUrl" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(store.get(LS.url))}"></div>`;
   if (!hasToken) {
-    h += `<div class="field"><span>ชื่อที่แสดง (DM)</span><input type="text" id="gName"></div><div class="field"><span>รหัสผ่าน</span><input type="password" id="gPw"></div><button class="go" id="gLogin"${g.busy ? ' disabled' : ''}>เข้าสู่ระบบ</button>`;
+    h += `<div class="field"><span>ชื่อที่แสดง (DM)</span><input type="text" id="gName" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div class="field"><span>รหัสผ่าน</span><input type="password" id="gPw" autocomplete="off"></div><button class="go" id="gLogin"${g.busy ? ' disabled' : ''}>เข้าสู่ระบบ</button>`;
   } else {
     h += `<div class="field"><span>ปาร์ตี้ (ห้อง)</span><select id="gRoom">${g.rooms.map((r) => `<option value="${esc(r.id)}"${r.id === store.get(LS.room) ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>`;
     const rid = store.get(LS.room) || (g.rooms[0] && g.rooms[0].id) || '';
@@ -75,8 +75,10 @@ function bind() {
   on('gLogin', async () => {
     g.err = ''; g.msg = ''; g.open = true; store.set(LS.url, val('gUrl'));
     try {
+      const nm = val('gName'), pw = document.getElementById('gPw').value; // อ่านค่าก่อน draw() เพราะ draw() สร้างฟอร์มใหม่
+      if (!nm) throw new Error('ยังไม่ได้ใส่ชื่อ DM');
       g.busy = true; draw();
-      const d = await call('login', { displayName: val('gName'), password: document.getElementById('gPw').value });
+      const d = await call('login', { displayName: nm, password: pw });
       store.set(LS.token, d.sessionToken);
       await loadRooms();
     } catch (e) { g.err = e.message; }
