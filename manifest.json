@@ -1,0 +1,14 @@
+{
+  "name": "สมุดตัวละคร TTRPG",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "description": "ดูข้อมูลตัวละครจากเว็บสมุดตัวละคร และให้ DM ส่งข้อมูลทั้งปาร์ตี้เข้าฉาก",
+  "icon": "/icon.svg",
+  "action": {
+    "title": "สมุดตัวละคร",
+    "icon": "/icon.svg",
+    "popover": "/index.html",
+    "width": 460,
+    "height": 680
+  }
+}
