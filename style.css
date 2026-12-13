@@ -82,3 +82,22 @@ button.add { width: 100%; margin-top: 6px; background: #fffaf0; border-style: da
 .stat em { font-size: 1.05rem; font-weight: 700; color: var(--ink); }
 .vital b { font-size: 1.6rem; }
 .vital span { font-size: .9rem; }
+
+/* ขนาดตัวอักษรใหญ่ขึ้น */
+html, body { font-size: 17px; }
+.entry .d, .card .d { font-size: 1rem; line-height: 1.55; }
+.chip { font-size: .9rem; padding: 2px 10px; }
+.card .t { font-size: 1.1rem; }
+h3.grp { margin: 14px 0 4px; font-size: 1rem; color: var(--green); display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #c9b27c; padding-bottom: 2px; }
+h3.grp em { font-style: normal; font-size: .85rem; background: var(--green); color: #fff; border-radius: 999px; padding: 0 9px; }
+/* หัวข้อหลักใช้กรอบภาพ */
+details.box { border: 0; background: transparent; border-radius: 0; overflow: visible; margin-top: 14px; }
+details.box > summary { min-height: 74px; padding: 14px 54px; justify-content: center; position: relative; text-align: center; background: center / 100% 100% no-repeat; border-radius: 0; font-size: 1.25rem; text-shadow: none; }
+details.box > summary em { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,.35); color: #fff; }
+details.box.features > summary { background-image: url(img/h1.png); color: #fff; text-shadow: 0 1px 3px #000; }
+details.box.spells > summary { background-image: url(img/h2.png); color: #1d1a4a; }
+details.box.items > summary { background-image: url(img/h3.png); color: #2a1a4a; }
+details.box.skills > summary { background-image: url(img/h4.png); color: #4a2e0a; }
+details.box.skins > summary { background-image: url(img/h1.png); color: #fff; text-shadow: 0 1px 3px #000; }
+.box-body { border: 3px solid var(--edge); border-radius: 12px; background: #f8efd3; margin-top: -4px; }
+.vital:nth-child(3) b { font-size: 1.1rem; line-height: 1.5; }
