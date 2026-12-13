@@ -73,3 +73,12 @@ button.add { width: 100%; margin-top: 6px; background: #fffaf0; border-style: da
 .fl input, .fl textarea { display: block; width: 100%; font: inherit; padding: 6px 8px; margin-top: 3px; background: #fff; color: var(--ink); border: 2px solid var(--edge); border-radius: 8px; }
 .row { display: flex; gap: 8px; margin-top: 6px; }
 .card .d { margin-top: 4px; }
+
+/* ค่าสถานะให้ใหญ่อ่านง่าย: 3 คอลัมน์ x 2 แถว */
+.stats { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.stat { padding: 6px 0; border-width: 3px; }
+.stat b { font-size: 1rem; letter-spacing: .04em; }
+.stat span { font-size: 1.9rem; line-height: 1.1; }
+.stat em { font-size: 1.05rem; font-weight: 700; color: var(--ink); }
+.vital b { font-size: 1.6rem; }
+.vital span { font-size: .9rem; }
