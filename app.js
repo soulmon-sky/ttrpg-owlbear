@@ -1,5 +1,5 @@
 import OBR, { buildShape } from 'https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm';
-import { NS, NS_MINE, NS_ACTIVE, SECTIONS, esc, mergeUnit, renderUnit, emptyMine } from './logic.js';
+import { NS, NS_MINE, NS_ACTIVE, SECTIONS, esc, mergeUnit, renderUnit, emptyMine, effectiveItems } from './logic.js';
 
 const app = document.getElementById('app');
 const LS = { url: 'ttrpg.gasUrl', token: 'ttrpg.token', room: 'ttrpg.room' };
@@ -10,7 +10,7 @@ const store = {
 };
 const state = {
   isGm: false, units: {}, mine: {}, carriers: {}, active: '', selected: '', toast: '',
-  ui: { open: {}, editing: '', confirmDel: '' },
+  ui: { open: {}, editing: '', confirmDel: '', itemCat: '' },
   gm: { rooms: [], msg: '', err: '', busy: false, open: false }
 };
 
@@ -106,6 +106,18 @@ function onAct(ev) {
   if (!b) return;
   const act = b.dataset.act, id = b.dataset.id, uid = state.selected, ui = state.ui;
   if (act === 'pin') return saveMine(uid, (m) => { if (m.pins[id]) delete m.pins[id]; else m.pins[id] = 1; });
+  if (act === 'cat') { ui.itemCat = id || ''; return draw(); }
+  if (act === 'equip') {
+    const u = state.units[uid], items = effectiveItems(u, state.mine[uid]), it = items.find((x) => x._id === id);
+    if (!it) return;
+    return saveMine(uid, (m) => {
+      m.equipped = m.equipped || {};
+      if (m.equipped[id]) { delete m.equipped[id]; return; }
+      // เกราะ/โล่ใส่ได้ทีละชิ้น: ใส่ใหม่ = ถอดของเดิมชนิดเดียวกัน
+      if (it.category === 'armor' || it.category === 'shield') items.forEach((x) => { if (x.category === it.category) delete m.equipped[x._id]; });
+      m.equipped[id] = 1;
+    });
+  }
   if (act === 'edit') { ui.editing = id; ui.confirmDel = ''; return draw(); }
   if (act === 'add') { ui.editing = 'new'; return draw(); }
   if (act === 'cancel') { ui.editing = ''; return draw(); }
