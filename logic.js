@@ -73,12 +73,16 @@ export function armorAc(it, mods) {
 // ตัวเลขเดินจากข้อความ เช่น "6 ช่อง" / "30 ฟุต" / "9 เมตร" → ลดตามเกราะหนักที่ STR ไม่ถึง (ช่อง -2, ฟุต -10, เมตร -3)
 export function speedInfo(u, eq) {
   const txt = String(u.speed || '');
-  const heavy = eq.filter((i) => i.category === 'armor' && i.armorType === 'heavy' && i.minStr && ((u.stats || []).find((s) => s.abbr === 'STR') || {}).value < i.minStr);
-  if (!heavy.length) return { text: txt, note: '' };
+  const heavy = eq.filter((i) => i.category === 'armor' && i.armorType === 'heavy');
+  const stealth = eq.filter((i) => i.stealth).map((i) => i.name);
+  const sn = stealth.length ? 'ซ่อนตัวเสียเปรียบ (' + stealth.join(', ') + ')' : '';
+  if (!heavy.length) return { text: txt, note: sn };
+  const strV = ((u.stats || []).find((s) => s.abbr === 'STR') || {}).value, h = heavy[0];
+  const weak = h.minStr && strV < h.minStr, times = weak ? 2 : 1; // เกราะหนักช้าลงเสมอ 1 ขั้น, STR ไม่ถึงช้าลงอีก 1 ขั้น
+  const note = 'สวม' + h.name + ' เดินช้าลง' + (weak ? ' 2 ขั้น (STR ไม่ถึง ' + h.minStr + ')' : '') + (sn ? ' · ' + sn : '');
   const m = txt.match(/(\d+(?:\.\d+)?)\s*(ช่อง|ฟุต|ft|feet|เมตร|m)(?![A-Za-z])/i);
-  const note = 'สวม' + heavy[0].name + ' แต่ STR ไม่ถึง ' + heavy[0].minStr + (u.speedPenalty ? ': ' + u.speedPenalty : '');
   if (!m) return { text: txt, note };
-  const cut = /ช่อง/.test(m[2]) ? 2 : /ฟุต|ft|feet/i.test(m[2]) ? 10 : 3;
+  const cut = (/ช่อง/.test(m[2]) ? 2 : /ฟุต|ft|feet/i.test(m[2]) ? 10 : 3) * times;
   return { text: Math.max(0, Number(m[1]) - cut) + ' ' + m[2] + ' (เดิม ' + m[1] + ')', note };
 }
 
