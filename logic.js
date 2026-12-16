@@ -43,34 +43,63 @@ function rangeText(it) {
   return p;
 }
 
-export function emptyMine() { return { pins: {}, edits: {}, removed: {}, extras: [] }; }
+export function emptyMine() { return { pins: {}, edits: {}, removed: {}, extras: [], equipped: {} }; }
 
 // ไอเทมที่แสดงจริง = ของจากเว็บ (ซ่อนที่ลบ, ทับด้วยที่แก้) + ของที่เพิ่มเอง; ที่ติดดาวขึ้นก่อน
 export function effectiveItems(u, mine) {
   const m = Object.assign(emptyMine(), mine || {});
+  m.equipped = m.equipped || {};
   const base = (u.items || []).filter((it) => !m.removed[it.id]).map((it) => {
     const e = m.edits[it.id] || {};
-    return Object.assign({}, it, e, { _id: it.id, _own: false, _pinned: !!m.pins[it.id] });
+    return Object.assign({}, it, e, { _id: it.id, _own: false, _pinned: !!m.pins[it.id], _eq: !!m.equipped[it.id] });
   });
-  const extra = (m.extras || []).map((x) => Object.assign({}, x, { _id: x.id, _own: true, _pinned: !!m.pins[x.id] }));
+  const extra = (m.extras || []).map((x) => Object.assign({}, x, { _id: x.id, _own: true, _pinned: !!m.pins[x.id], _eq: !!m.equipped[x.id] }));
   const all = base.concat(extra);
-  return all.filter((x) => x._pinned).concat(all.filter((x) => !x._pinned));
+  return all.filter((x) => x._eq).concat(all.filter((x) => !x._eq && x._pinned), all.filter((x) => !x._eq && !x._pinned));
+}
+
+export const CATS = { weapon: 'อาวุธ', armor: 'เกราะ', shield: 'โล่', consumable: 'ของใช้สิ้นเปลือง', accessory: 'เครื่องประดับ', gear: 'อุปกรณ์', focus: 'ของร่ายเวท', tool: 'เครื่องมือ', instrument: 'เครื่องดนตรี', ammo: 'กระสุน', pack: 'ชุดผจญภัย', treasure: 'ของมีค่า', mount: 'สัตว์พาหนะ', vehicle: 'ยานพาหนะ' };
+export const WEARABLE = { weapon: 1, armor: 1, shield: 1 };
+export const profBonus = (level) => 2 + Math.floor((Math.max(1, Number(level) || 1) - 1) / 4);
+const sg = (n) => (n >= 0 ? '+' : '−') + Math.abs(n);
+// AC จากเกราะ: เบา = ฐาน+DEX, กลาง = ฐาน+DEX(สูงสุด dexCap หรือ 2), หนัก = ฐาน ; โล่ = +ฐาน
+export function armorAc(it, mods) {
+  const dex = (mods && mods.DEX) || 0;
+  if (it.category === 'shield') return it.baseAc || 0;
+  if (it.armorType === 'light') return (it.baseAc || 0) + dex;
+  if (it.armorType === 'medium') return (it.baseAc || 0) + Math.min(dex, it.dexCap === undefined ? 2 : it.dexCap);
+  return it.baseAc || 0;
+}
+// ตัวเลขเดินจากข้อความ เช่น "6 ช่อง" / "30 ฟุต" / "9 เมตร" → ลดตามเกราะหนักที่ STR ไม่ถึง (ช่อง -2, ฟุต -10, เมตร -3)
+export function speedInfo(u, eq) {
+  const txt = String(u.speed || '');
+  const heavy = eq.filter((i) => i.category === 'armor' && i.armorType === 'heavy' && i.minStr && ((u.stats || []).find((s) => s.abbr === 'STR') || {}).value < i.minStr);
+  if (!heavy.length) return { text: txt, note: '' };
+  const m = txt.match(/(\d+(?:\.\d+)?)\s*(ช่อง|ฟุต|ft|feet|เมตร|m)(?![A-Za-z])/i);
+  const note = 'สวม' + heavy[0].name + ' แต่ STR ไม่ถึง ' + heavy[0].minStr + (u.speedPenalty ? ': ' + u.speedPenalty : '');
+  if (!m) return { text: txt, note };
+  const cut = /ช่อง/.test(m[2]) ? 2 : /ฟุต|ft|feet/i.test(m[2]) ? 10 : 3;
+  return { text: Math.max(0, Number(m[1]) - cut) + ' ' + m[2] + ' (เดิม ' + m[1] + ')', note };
 }
 
 function itemCard(it, ui) {
   const id = esc(it._id);
   if (ui.editing === it._id) return editForm(it, id);
   const wm = it.damage ? weaponMod(it, ui.mods) : 0;
+  const pb = profBonus(ui.level);
+  const atk = it.damage ? [`โจมตี ${sg(wm + pb)}`] : [];
   const dmg = diceOf(it.damage || '').map((d) => withMod(d, wm));
   const dmgBase = diceOf(it.damage || '').map(baseOf);
   const dice = dmg.concat(diceOf(it.description || '').filter((d) => dmgBase.indexOf(baseOf(d)) < 0));
-  const tags = rangeText(it).concat(it.properties ? [String(it.properties)] : []);
+  const acChip = it.category === 'armor' ? [`AC ${armorAc(it, ui.mods)}`] : it.category === 'shield' ? [`AC ${sg(it.baseAc || 0)}`] : [];
+  const tags = acChip.concat(rangeText(it), it.properties ? [String(it.properties)] : [], it.mastery ? ['Mastery: ' + it.mastery] : [], it.hands ? [it.hands + ' มือ'] : [], it.minStr ? ['STR ' + it.minStr + '+'] : []);
+  const wear = WEARABLE[it.category] ? `<button class="wear${it._eq ? ' on' : ''}" data-act="equip" data-id="${id}">${it._eq ? '✓ สวมใส่อยู่ (กดถอด)' : 'สวมใส่'}</button>` : '';
   const confirm = ui.confirmDel === it._id;
-  return `<div class="card${it._pinned ? ' pinned' : ''}" data-item="${id}">
+  return `<div class="card${it._pinned ? ' pinned' : ''}${it._eq ? ' worn' : ''}" data-item="${id}">
     <div class="card-top"><button class="star${it._pinned ? ' on' : ''}" data-act="pin" data-id="${id}" title="ติดดาว = ของที่ใช้ประจำ" aria-label="ติดดาว">${it._pinned ? '★' : '☆'}</button>
     <div class="t">${esc(it.name)}${it.qty > 1 ? `<span class="q">×${esc(it.qty)}</span>` : ''}${it._own ? ' <span class="tag">เพิ่มเอง</span>' : ''}</div>
     <div class="acts"><button class="ic" data-act="edit" data-id="${id}" aria-label="แก้ไข">✎</button>${confirm ? `<button class="ic bad" data-act="del-yes" data-id="${id}">ลบ?</button><button class="ic" data-act="del-no">✕</button>` : `<button class="ic" data-act="del" data-id="${id}" aria-label="ลบ">🗑</button>`}</div></div>
-    ${it.description ? `<div class="d">${esc(it.description)}</div>` : ''}${chips(dice, 'dice')}${chips(tags)}</div>`;
+    ${it.description ? `<div class="d">${esc(it.description)}</div>` : ''}${chips(atk.concat(dice), 'dice')}${chips(tags)}${wear}</div>`;
 }
 
 function editForm(it, id) {
@@ -89,40 +118,78 @@ function box(key, title, count, body, ui, cls) {
 
 const plain = (list, empty, bonus) => (list.length ? list.map((s) => `<div class="card"><div class="t">${esc(s.name)}${s.uses ? ` <span class="muted small">(${esc(s.uses)})</span>` : ''}${s.level !== undefined && s.type !== undefined ? ` <span class="muted small">${s.level ? 'เลเวล ' + esc(s.level) : 'Cantrip'}</span>` : ''}</div>${s.description ? `<div class="d">${esc(s.description)}</div>` : ''}${chips(diceOf(s.description).map((d) => withMod(d, bonus)), 'dice')}</div>`).join('') : `<p class="empty">${empty}</p>`);
 
+const grp = (title, n) => `<h3 class="grp">${esc(title)}${n === undefined ? '' : ' <em>' + n + '</em>'}</h3>`;
+const KIND_CLS = { good: 'k-good', bad: 'k-bad' };
+function featRow(f, bonus) {
+  return `<div class="card ${KIND_CLS[f.kind] || ''}"><div class="t">${esc(f.name)}${f.uses ? ` <span class="muted small">(${esc(f.uses)})</span>` : ''}</div>${f.description ? `<div class="d">${esc(f.description)}</div>` : ''}${chips(diceOf(f.description).map((d) => withMod(d, bonus)), 'dice')}</div>`;
+}
+// ทักษะ: โบนัส = ตัวปรับค่าสถานะที่ใช้ + โบนัสความชำนาญ (ทักษะที่เลือกไว้ = ชำนาญ)
+function skillRow(k, u) {
+  const mod = k.ability && u.mods ? (u.mods[k.ability] || 0) : null;
+  const chip = mod === null ? '' : `<span class="chip dice">${sg(mod + profBonus(u.level))}</span>`;
+  return `<div class="card"><div class="t">${esc(k.name)}${k.ability ? ` <span class="muted small">${esc(k.ability)}</span>` : ''}</div>${k.description ? `<div class="d">${esc(k.description)}</div>` : ''}${chip ? `<div class="chips">${chip}</div>` : ''}</div>`;
+}
+
 export function renderUnit(u, mine, ui) {
-  ui = Object.assign({ open: {}, editing: '', confirmDel: '' }, ui || {});
-  ui.mods = u ? u.mods : null; // itemCard ใช้บวกลูกเต๋าอาวุธ
+  ui = Object.assign({ open: {}, editing: '', confirmDel: '', itemCat: '' }, ui || {});
   if (!u) return '<p class="empty">ยังไม่มีข้อมูลตัวละคร<br>ให้ DM กดส่งข้อมูลจากแผงนี้</p>';
+  ui.mods = u.mods || null; ui.level = u.level; // itemCard ใช้บวกลูกเต๋า/โจมตี
+  const list = u.items ? effectiveItems(u, mine) : [];
+  const worn = list.filter((i) => i._eq);
   const v = (x) => (x === null || x === undefined || x === '' ? '–' : esc(x));
+  // AC จากของที่สวมในแผง (ถ้าสวมเกราะ/โล่) ไม่ทับค่า AC จากเว็บ แสดงเป็นบรรทัดเสริม
+  const wornArmor = worn.find((i) => i.category === 'armor'), wornShield = worn.find((i) => i.category === 'shield');
+  const acLine = wornArmor || wornShield ? 'AC จากที่สวม: ' + ((wornArmor ? armorAc(wornArmor, u.mods) : 10 + ((u.mods || {}).DEX || 0)) + (wornShield ? armorAc(wornShield, u.mods) : 0)) : '';
+  const spd = speedInfo(u, worn);
   const pic = u.portrait ? `<img class="portrait" src="${esc(u.portrait)}" alt="" referrerpolicy="no-referrer">` : `<div class="portrait ph">${esc((u.name || '?').slice(0, 1))}</div>`;
-  let h = `<section class="head"><div class="head-row">${pic}<div class="head-main"><h1>${esc(u.name)}</h1><div class="sub">${esc(u.race)} · ${esc(u.class)} · เลเวล ${esc(u.level)}</div>
-  <div class="vitals"><div class="vital"><b>${v(u.hp)}</b><span>HP</span></div><div class="vital"><b>${v(u.ac)}</b><span>AC</span></div><div class="vital"><b>${v(u.speed)}</b><span>ความเร็ว</span></div></div></div></div>`;
-  if (u.speedNote) h += `<div class="small muted">${esc(u.speedNote)}</div>`;
+  let h = `<section class="head"><div class="head-row">${pic}<div class="head-main"><h1>${esc(u.name)}</h1><div class="sub">${esc(u.race)} · ${esc(u.class)} · เลเวล ${esc(u.level)} · โบนัสความชำนาญ ${sg(profBonus(u.level))}</div>
+  <div class="vitals"><div class="vital"><b>${v(u.hp)}</b><span>HP</span></div><div class="vital"><b>${v(u.ac)}</b><span>AC</span></div><div class="vital"><b>${v(spd.text)}</b><span>ความเร็ว</span></div></div></div></div>`;
+  if (acLine) h += `<div class="small muted">${esc(acLine)}</div>`;
+  if (spd.note) h += `<div class="small warn">${esc(spd.note)}</div>`;
+  else if (u.speedNote) h += `<div class="small muted">${esc(u.speedNote)}</div>`;
   if (u.stats) h += '<div class="stats">' + u.stats.map((s) => `<div class="stat"><b>${esc(s.abbr)}</b><span>${esc(s.value)}</span><em>${esc(s.mod)}</em></div>`).join('') + '</div>';
   h += '</section>';
-  if (u.features) h += box('features', 'ความสามารถติดตัว', u.features.length, plain(u.features, 'ยังไม่มี'), ui, 'features');
-  if (u.spells) {
+
+  // 1) ความสามารถติดตัว: คลาส / ข้อดีเผ่า / ข้อเสียเผ่า / ทักษะ (หัวข้อย่อย)
+  if (u.features || u.skills) {
+    const cls = (u.features || []), good = (u.traits || []).filter((t) => t.kind === 'good'), bad = (u.traits || []).filter((t) => t.kind === 'bad'), sk = u.skills || [];
+    let body = '';
+    if (cls.length) body += grp('ความสามารถคลาส', cls.length) + cls.map((f) => featRow(f)).join('');
+    if (good.length) body += grp('ข้อดีของเผ่า', good.length) + good.map((f) => featRow(f)).join('');
+    if (bad.length) body += grp('ข้อเสียของเผ่า', bad.length) + bad.map((f) => featRow(f)).join('');
+    if (sk.length) body += grp('ทักษะ', sk.length) + sk.map((k) => skillRow(k, u)).join('');
+    if (!body) body = '<p class="empty">ยังไม่มี</p>';
+    h += box('features', 'ความสามารถติดตัว', cls.length + good.length + bad.length + sk.length, body, ui, 'features');
+  }
+
+  // 2) สกิล/เวท รวมกล่องเดียว แบ่งหัวข้อย่อย
+  if (u.spells || u.skins) {
     const sBonus = u.spellAbility && u.mods ? (u.mods[u.spellAbility] || 0) : 0;
     const slotOf = {};
     (u.spellSlots || []).forEach((x) => { slotOf[x.level] = x.count; });
     const groups = {};
-    u.spells.forEach((sp) => { const k = Number(sp.level) || 0; (groups[k] = groups[k] || []).push(sp); });
+    (u.spells || []).forEach((sp) => { const k = Number(sp.level) || 0; (groups[k] = groups[k] || []).push(sp); });
     const keys = Object.keys(groups).map(Number).sort((a, b) => a - b);
     let body = '';
+    if (u.spells && u.spellAbility && u.mods) body += `<div class="small muted">ค่าร่ายเวท ${esc(u.spellAbility)}: โจมตีเวท ${sg(sBonus + profBonus(u.level))} · DC ${8 + sBonus + profBonus(u.level)}</div>`;
+    if ((u.skins || []).length) body += grp('สกิล', u.skins.length) + plain(u.skins, '', 0);
     keys.forEach((k) => {
       const title = k === 0 ? 'Cantrip · ไม่ใช้ช่องเวท' : `Spell ระดับ ${k} · มีช่องเวท ${slotOf[k] === undefined ? '–' : slotOf[k]} ช่อง`;
-      body += `<h3 class="grp">${esc(title)} <em>${groups[k].length}</em></h3>` + plain(groups[k], '', sBonus);
+      body += grp(title, groups[k].length) + plain(groups[k], '', sBonus);
     });
-    if (!keys.length) body = '<p class="empty">ไม่มีเวท</p>';
-    h += box('spells', 'สกิลเวทของต่างๆ', u.spells.length, body, ui, 'spells');
+    if (!body) body = '<p class="empty">ยังไม่มี</p>';
+    h += box('spells', 'สกิล/เวท', (u.skins || []).length + (u.spells || []).length, body, ui, 'spells');
   }
+
+  // 3) ไอเทม: ปุ่มแบ่งหมวด + ปุ่มสวมใส่
   if (u.items) {
-    const list = effectiveItems(u, mine);
-    const body = (list.length ? list.map((it) => itemCard(it, ui)).join('') : '<p class="empty">ไม่มีไอเทม</p>')
+    const cats = Array.from(new Set(list.map((i) => i.category || 'gear')));
+    const cur = cats.indexOf(ui.itemCat) >= 0 ? ui.itemCat : '';
+    const tabs = cats.length > 1 ? '<div class="cats">' + [['', 'ทั้งหมด']].concat(cats.map((c) => [c, CATS[c] || c])).map(([k, t]) => `<button class="cat${k === cur ? ' on' : ''}" data-act="cat" data-id="${esc(k)}">${esc(t)}</button>`).join('') + '</div>' : '';
+    const shown = cur ? list.filter((i) => (i.category || 'gear') === cur) : list;
+    const body = tabs + (shown.length ? shown.map((it) => itemCard(it, ui)).join('') : '<p class="empty">ไม่มีไอเทม</p>')
       + (ui.editing === 'new' ? editForm({ qty: 1 }, 'new') : '<button class="add" data-act="add">＋ เพิ่มของ</button>');
     h += box('items', 'ไอเทม', list.length, body, ui, 'items');
   }
-  if (u.skills) h += box('skills', 'ทักษะ', u.skills.length, plain(u.skills, 'ไม่มี'), ui, 'skills');
-  if (u.skins) h += box('skins', 'สกิล', u.skins.length, plain(u.skins, 'ไม่มี'), ui, 'skins');
   return h;
 }
