@@ -39,6 +39,7 @@ label.row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
 .chip { font-size: .8rem; font-weight: 700; padding: 1px 8px; background: var(--chip); border: 2px solid var(--edge); border-radius: 999px; }
 .chip.dice { background: #c9c6dc; }
+.chip.comp { background: #f3e3b8; }
 .slots { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
 .sub-h { font-weight: 700; color: var(--green); margin: 6px 0 0; }
 details.gm { margin-top: 18px; border: 3px solid var(--edge); border-radius: 10px; background: #e3d5ad; padding: 8px 10px; }
