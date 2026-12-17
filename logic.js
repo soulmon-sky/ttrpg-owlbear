@@ -120,7 +120,9 @@ function box(key, title, count, body, ui, cls) {
   return `<details class="box ${cls || ''}" data-box="${key}"${open ? ' open' : ''}><summary><span>${esc(title)}</span><em>${count === null ? '' : esc(count)}</em></summary><div class="box-body">${body}</div></details>`;
 }
 
-const plain = (list, empty, bonus) => (list.length ? list.map((s) => `<div class="card"><div class="t">${esc(s.name)}${s.uses ? ` <span class="muted small">(${esc(s.uses)})</span>` : ''}${s.level !== undefined && s.type !== undefined ? ` <span class="muted small">${s.level ? 'เลเวล ' + esc(s.level) : 'Cantrip'}</span>` : ''}</div>${s.description ? `<div class="d">${esc(s.description)}</div>` : ''}${chips(diceOf(s.description).map((d) => withMod(d, bonus)), 'dice')}</div>`).join('') : `<p class="empty">${empty}</p>`);
+// "ต้อง: พูด (V) + ทำท่า (S) + ของ (M)" ท้ายคำอธิบายเวท → ป้ายกำกับ (ไม่มี = ไม่แสดง)
+const compOf = (d) => { const m = /ต้อง:\s*(.*)$/.exec(String(d || '')); const t = m ? m[1] : ''; return [['(V)', '🗣 ต้องพูด'], ['(S)', '✋ ต้องใช้มือทำท่า'], ['(M)', '🎒 ต้องมีของ']].filter((x) => t.indexOf(x[0]) >= 0).map((x) => x[1]); };
+const plain = (list, empty, bonus) => (list.length ? list.map((s) => `<div class="card"><div class="t">${esc(s.name)}${s.uses ? ` <span class="muted small">(${esc(s.uses)})</span>` : ''}${s.level !== undefined && s.type !== undefined ? ` <span class="muted small">${s.level ? 'เลเวล ' + esc(s.level) : 'Cantrip'}</span>` : ''}</div>${s.description ? `<div class="d">${esc(s.description)}</div>` : ''}${chips(diceOf(s.description).map((d) => withMod(d, bonus)), 'dice')}${chips(compOf(s.description), 'comp')}</div>`).join('') : `<p class="empty">${empty}</p>`);
 
 const grp = (title, n) => `<h3 class="grp">${esc(title)}${n === undefined ? '' : ' <em>' + n + '</em>'}</h3>`;
 const KIND_CLS = { good: 'k-good', bad: 'k-bad' };
