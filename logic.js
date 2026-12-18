@@ -70,6 +70,19 @@ export function armorAc(it, mods) {
   if (it.armorType === 'medium') return (it.baseAc || 0) + Math.min(dex, it.dexCap === undefined ? 2 : it.dexCap);
   return it.baseAc || 0;
 }
+// AC สุดท้ายในแผง: u.ac = AC ตอนไม่สวมเกราะ (เว็บไม่บวกเกราะ/โล่แล้ว)
+// สวมเกราะ = AC เกราะ(+DEX ตามประเภท) + โบนัสคลาส ; สวมโล่ = +โล่ ; ของที่ไม่มีค่า AC (เพิ่มเอง) ไม่นับ
+export function acInfo(u, worn) {
+  const a = worn.find((i) => i.category === 'armor' && i.baseAc), s = worn.find((i) => i.category === 'shield' && i.baseAc);
+  const base = u.ac === null || u.ac === undefined || u.ac === '' ? null : Number(u.ac);
+  if (!a && !s) return { total: base, text: '' };
+  const parts = [];
+  let total = base;
+  if (a) { total = armorAc(a, u.mods) + (u.acBonus || 0); parts.push(a.name + ' ' + armorAc(a, u.mods)); }
+  else if (base === null) return { total: base, text: '' };
+  if (s) { total += armorAc(s, u.mods); parts.push(s.name + ' ' + sg(armorAc(s, u.mods))); }
+  return { total, text: 'AC = ' + (a ? '' : 'ไม่สวมเกราะ ' + base + ' + ').concat(parts.join(' + ')) + ' = ' + total };
+}
 // ตัวเลขเดินจากข้อความ เช่น "6 ช่อง" / "30 ฟุต" / "9 เมตร" → ลดตามเกราะหนักที่ STR ไม่ถึง (ช่อง -2, ฟุต -10, เมตร -3)
 export function speedInfo(u, eq) {
   const txt = String(u.speed || '');
@@ -138,18 +151,16 @@ function skillRow(k, u) {
 
 export function renderUnit(u, mine, ui) {
   ui = Object.assign({ open: {}, editing: '', confirmDel: '', itemCat: '' }, ui || {});
-  if (!u) return '<p class="empty">ยังไม่มีข้อมูลตัวละคร<br>ให้ DM กดส่งข้อมูลจากแผงนี้</p>';
+  if (!u) return '<p class="empty">ยังไม่มีข้อมูลตัวละคร<br>ให้ DM เปิดแผงนี้ในฉากนี้ ถ้าเคยส่งแล้วข้อมูลจะตามมาเอง<br>ถ้ายังไม่เคย ให้ DM กดส่งข้อมูลจากแผงนี้</p>';
   ui.mods = u.mods || null; ui.level = u.level; // itemCard ใช้บวกลูกเต๋า/โจมตี
   const list = u.items ? effectiveItems(u, mine) : [];
   const worn = list.filter((i) => i._eq);
   const v = (x) => (x === null || x === undefined || x === '' ? '–' : esc(x));
-  // AC จากของที่สวมในแผง (ถ้าสวมเกราะ/โล่) ไม่ทับค่า AC จากเว็บ แสดงเป็นบรรทัดเสริม
-  const wornArmor = worn.find((i) => i.category === 'armor'), wornShield = worn.find((i) => i.category === 'shield');
-  const acLine = wornArmor || wornShield ? 'AC จากที่สวม: ' + ((wornArmor ? armorAc(wornArmor, u.mods) : 10 + ((u.mods || {}).DEX || 0)) + (wornShield ? armorAc(wornShield, u.mods) : 0)) : '';
+  const ac = acInfo(u, worn), acLine = ac.text;
   const spd = speedInfo(u, worn);
   const pic = u.portrait ? `<img class="portrait" src="${esc(u.portrait)}" alt="" referrerpolicy="no-referrer">` : `<div class="portrait ph">${esc((u.name || '?').slice(0, 1))}</div>`;
   let h = `<section class="head"><div class="head-row">${pic}<div class="head-main"><h1>${esc(u.name)}</h1><div class="sub">${esc(u.race)} · ${esc(u.class)} · เลเวล ${esc(u.level)} · โบนัสความชำนาญ ${sg(profBonus(u.level))}</div>
-  <div class="vitals"><div class="vital"><b>${v(u.hp)}</b><span>HP</span></div><div class="vital"><b>${v(u.ac)}</b><span>AC</span></div><div class="vital"><b>${v(spd.text)}</b><span>ความเร็ว</span></div></div></div></div>`;
+  <div class="vitals"><div class="vital"><b>${v(u.hp)}</b><span>HP</span></div><div class="vital"><b>${v(ac.total)}</b><span>AC</span></div><div class="vital"><b>${v(spd.text)}</b><span>ความเร็ว</span></div></div></div></div>`;
   if (acLine) h += `<div class="small muted">${esc(acLine)}</div>`;
   if (spd.note) h += `<div class="small warn">${esc(spd.note)}</div>`;
   else if (u.speedNote) h += `<div class="small muted">${esc(u.speedNote)}</div>`;
