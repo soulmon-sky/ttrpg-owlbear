@@ -1,5 +1,5 @@
 import OBR, { buildShape } from 'https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm';
-import { NS, NS_MINE, NS_ACTIVE, SECTIONS, esc, mergeUnit, renderUnit, emptyMine, effectiveItems } from './logic.js';
+import { NS, NS_MINE, NS_ACTIVE, NS_ROOM, SECTIONS, esc, mergeUnit, renderUnit, emptyMine, effectiveItems } from './logic.js';
 
 const app = document.getElementById('app');
 const LS = { url: 'ttrpg.gasUrl', token: 'ttrpg.token', room: 'ttrpg.room', cache: 'ttrpg.cache' };
@@ -11,8 +11,24 @@ const store = {
 const state = {
   isGm: false, units: {}, mine: {}, carriers: {}, active: '', selected: '', toast: '',
   ui: { open: {}, editing: '', confirmDel: '', itemCat: '' },
-  gm: { rooms: [], msg: '', err: '', busy: false, open: false }
+  gm: { rooms: [], msg: '', err: '', busy: false, open: !store.get(LS.token) } // ยังไม่ล็อกอิน = เปิดให้เห็นช่องกรอก, ล็อกอินแล้ว = พับไว้
 };
+
+// จำลิงก์เว็บแอปกับปาร์ตี้ไว้ที่ "ห้อง Owlbear" (ใช้ร่วมทุกซีน/ทุกเครื่องของแคมเปญนี้) — ไม่เก็บรหัสผ่าน; ห้อง Owlbear เก็บได้รวม <16kB เลยเก็บแค่สองค่านี้
+async function pullRoomMeta() {
+  try {
+    const m = (await OBR.room.getMetadata())[NS_ROOM];
+    if (m && m.url && !store.get(LS.url)) store.set(LS.url, m.url);
+    if (m && m.room && !store.get(LS.room)) store.set(LS.room, m.room);
+    return m || {};
+  } catch (e) { return {}; }
+}
+async function pushRoomMeta() {
+  if (!state.isGm) return;
+  const url = store.get(LS.url), room = store.get(LS.room);
+  if (!url) return;
+  try { await OBR.room.setMetadata({ [NS_ROOM]: { url, room } }); } catch (e) { /* ไม่มีสิทธิ์เขียนห้อง: ใช้เครื่องนี้ต่อได้ */ }
+}
 
 async function call(action, payload) {
   const url = store.get(LS.url);
@@ -165,9 +181,9 @@ function bind() {
   if (gm) gm.ontoggle = () => { state.gm.open = gm.open; };
   const g = state.gm, on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   const urlEl = document.getElementById('gUrl');
-  if (urlEl) urlEl.onchange = () => store.set(LS.url, urlEl.value.trim());
+  if (urlEl) urlEl.onchange = () => { store.set(LS.url, urlEl.value.trim()); pushRoomMeta(); };
   const roomEl = document.getElementById('gRoom');
-  if (roomEl) roomEl.onchange = () => { store.set(LS.room, roomEl.value); draw(); };
+  if (roomEl) roomEl.onchange = () => { store.set(LS.room, roomEl.value); pushRoomMeta(); draw(); };
   on('gLogin', async () => {
     g.err = ''; g.msg = ''; g.open = true; store.set(LS.url, val('gUrl'));
     try {
@@ -176,12 +192,12 @@ function bind() {
       g.busy = true; draw();
       const d = await call('login', { displayName: nm, password: pw });
       store.set(LS.token, d.sessionToken);
-      await loadRooms();
+      await loadRooms(); pushRoomMeta();
     } catch (e) { g.err = e.message; }
     g.busy = false; draw();
   });
   on('gOut', () => { store.del(LS.token); g.msg = ''; g.err = ''; draw(); });
-  on('gSend', send);
+  on('gSend', () => send());
 }
 
 async function loadRooms() {
@@ -208,8 +224,8 @@ function smallPortrait(src) {
   });
 }
 
-async function send() {
-  const g = state.gm; g.err = ''; g.msg = ''; g.open = true;
+async function send(auto) {
+  const g = state.gm; g.err = ''; g.msg = ''; if (auto !== true) g.open = true; // ส่งอัตโนมัติ: ไม่เด้งแผงเครื่องมือขึ้น (เว้นแต่มีข้อผิดพลาด)
   const rid = val('gRoom') || store.get(LS.room);
   if (!rid) { g.err = 'ยังไม่มีปาร์ตี้ให้ส่ง'; draw(); return; }
   const roomName = (g.rooms.find((r) => r.id === rid) || {}).name || '';
@@ -243,7 +259,8 @@ async function send() {
     state.active = rid;
     try { await OBR.scene.setMetadata({ [NS_ACTIVE]: rid }); } catch (e) { /* */ }
     g.msg = `ส่งแล้ว ${d.units.length} ตัวละคร (${sections.length === SECTIONS.length ? 'ทุกส่วน' : sections.join(', ')})`;
-  } catch (e) { g.err = e.message; }
+    pushRoomMeta();
+  } catch (e) { g.err = e.message; g.open = true; }
   g.busy = false; draw();
 }
 
@@ -283,6 +300,18 @@ async function syncCache() {
   } catch (e) { /* ซิงก์ไม่สำเร็จ ลองใหม่เมื่อข้อมูลเปลี่ยนครั้งถัดไป */ } finally { syncing = false; }
 }
 
+// ซีนใหม่ที่ยังไม่มีข้อมูล: DM ที่เคยล็อกอินแล้ว (มีลิงก์+ปาร์ตี้) ให้ดึงจากเว็บมาใส่เอง ไม่ต้องกดอะไร — ทำครั้งเดียวต่อซีนที่เปิด
+let autoDone = false;
+async function maybeAutoSend() {
+  if (autoDone || !state.isGm || state.gm.busy || !store.get(LS.token) || !store.get(LS.url) || !store.get(LS.room)) return;
+  try {
+    if (!(await OBR.scene.isReady())) return;
+    if ((await OBR.scene.items.getItems()).some((it) => it.metadata && it.metadata[NS])) { autoDone = true; return; }
+    autoDone = true;
+    await send(true);
+  } catch (e) { /* ลองใหม่เมื่อเปิดแผงครั้งหน้า */ }
+}
+
 OBR.onReady(async () => {
   app.addEventListener('click', onAct);
   app.addEventListener('focusout', () => setTimeout(() => { if (pendingDraw && !typing()) draw(); }, 300));
@@ -293,7 +322,7 @@ OBR.onReady(async () => {
   const refresh = (items) => {
     const sig = JSON.stringify(items.filter((it) => it.metadata && it.metadata[NS]).map((it) => [it.id, it.metadata[NS], it.metadata[NS_MINE] || null]));
     if (sig === lastSig) return;
-    lastSig = sig; readCarriers(items); redraw(); syncCache();
+    lastSig = sig; readCarriers(items); redraw(); syncCache().then(() => setTimeout(maybeAutoSend, 1200));
   };
   try {
     const md = await OBR.scene.getMetadata(); state.active = (md && md[NS_ACTIVE]) || '';
@@ -302,8 +331,9 @@ OBR.onReady(async () => {
   try {
     if (await OBR.scene.isReady()) refresh(await OBR.scene.items.getItems());
     else draw();
-    OBR.scene.onReadyChange(async (ready) => { lastSig = ''; if (ready) refresh(await OBR.scene.items.getItems()); });
+    OBR.scene.onReadyChange(async (ready) => { lastSig = ''; autoDone = false; if (ready) refresh(await OBR.scene.items.getItems()); });
     OBR.scene.items.onChange(refresh);
   } catch (e) { draw(); }
-  if (state.isGm && store.get(LS.token)) { try { await loadRooms(); draw(); } catch (e) { state.gm.err = e.message; draw(); } }
+  if (state.isGm) { await pullRoomMeta(); pushRoomMeta(); }
+  if (state.isGm && store.get(LS.token)) { try { await loadRooms(); draw(); maybeAutoSend(); } catch (e) { state.gm.err = e.message; draw(); } }
 });
