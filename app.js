@@ -2,7 +2,7 @@ import OBR, { buildShape } from 'https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk
 import { NS, NS_MINE, NS_ACTIVE, SECTIONS, esc, mergeUnit, renderUnit, emptyMine, effectiveItems } from './logic.js';
 
 const app = document.getElementById('app');
-const LS = { url: 'ttrpg.gasUrl', token: 'ttrpg.token', room: 'ttrpg.room' };
+const LS = { url: 'ttrpg.gasUrl', token: 'ttrpg.token', room: 'ttrpg.room', cache: 'ttrpg.cache' };
 const store = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ใช้ต่อได้โดยไม่จำ */ } },
@@ -72,12 +72,18 @@ function gmPanel() {
   return h + '</details>';
 }
 
+// กำลังพิมพ์อยู่ = ห้ามวาดแผงใหม่ (ไม่งั้นช่องพิมพ์หลุดและข้อความหาย) แล้วค่อยวาดหลังพิมพ์เสร็จ
+let pendingDraw = false;
+const typing = () => { const a = document.activeElement; return !!(a && app.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox'); };
+function redraw() { if (typing()) { pendingDraw = true; return; } draw(); }
+
 function draw() {
+  pendingDraw = false;
   const vis = visibleUnits();
   if (!vis.some((u) => u.id === state.selected)) state.selected = (vis[0] || {}).id || '';
   let h = partyPicker();
   if (vis.length) {
-    h += `<div class="pick"><label for="sel">เลือกตัวละคร</label><select id="sel">${vis.map((u) => `<option value="${esc(u.id)}"${u.id === state.selected ? ' selected' : ''}>${esc(u.name)} — ${esc(u.class)} ${esc(u.level)}</option>`).join('')}</select></div>`;
+    h += `<div class="who" role="tablist" aria-label="เลือกตัวละคร">${vis.map((u) => `<button type="button" role="tab" class="wh${u.id === state.selected ? ' on' : ''}" aria-selected="${u.id === state.selected}" data-act="who" data-id="${esc(u.id)}"><b>${esc(u.name)}</b><small>${esc(u.class)} ${esc(u.level)}</small></button>`).join('')}</div>`;
     h += renderUnit(state.units[state.selected], state.mine[state.selected], state.ui);
   } else h += renderUnit(null);
   if (state.toast) h += `<div class="err">${esc(state.toast)}</div>`;
@@ -93,7 +99,7 @@ async function saveMine(unitId, mutate) {
   const cid = state.carriers[unitId];
   if (!cid) return;
   const next = JSON.parse(JSON.stringify(state.mine[unitId] || emptyMine()));
-  mutate(next);
+  mutate(next); next._t = Date.now(); // เวลาแก้ล่าสุด ใช้ซิงก์ข้ามซีน
   state.mine[unitId] = next; state.toast = '';
   draw();
   try {
@@ -106,6 +112,7 @@ function onAct(ev) {
   if (!b) return;
   const act = b.dataset.act, id = b.dataset.id, uid = state.selected, ui = state.ui;
   if (act === 'pin') return saveMine(uid, (m) => { if (m.pins[id]) delete m.pins[id]; else m.pins[id] = 1; });
+  if (act === 'who') { state.selected = id; ui.editing = ''; ui.confirmDel = ''; return draw(); }
   if (act === 'cat') { ui.itemCat = id || ''; return draw(); }
   if (act === 'equip') {
     const u = state.units[uid], items = effectiveItems(u, state.mine[uid]), it = items.find((x) => x._id === id);
@@ -149,8 +156,6 @@ function onAct(ev) {
 }
 
 function bind() {
-  const sel = document.getElementById('sel');
-  if (sel) sel.onchange = () => { state.selected = sel.value; state.ui.editing = ''; state.ui.confirmDel = ''; draw(); };
   const party = document.getElementById('party');
   if (party) party.onchange = async () => {
     state.active = party.value; draw();
@@ -219,7 +224,7 @@ async function send() {
     for (const u of d.units) {
       u.portrait = await smallPortrait(u.portrait);
       const old = state.units[u.id];
-      const merged = mergeUnit(old ? stripInternal(old) : null, u);
+      const merged = mergeUnit(old ? stripInternal(old) : null, u); merged._t = Date.now();
       const cid = state.carriers[u.id];
       if (cid) updates.push([cid, merged]);
       else adds.push(buildCarrier(merged, rid, roomName));
@@ -233,6 +238,7 @@ async function send() {
       const keep = new Set(d.units.map((u) => u.id));
       const gone = Object.values(state.units).filter((u) => u._room === rid && !keep.has(u.id)).map((u) => state.carriers[u.id]);
       if (gone.length) await OBR.scene.items.deleteItems(gone);
+      const cache = loadCache(); Object.keys(cache).forEach((id) => { if (cache[id].room === rid && !keep.has(id)) delete cache[id]; }); store.set(LS.cache, JSON.stringify(cache));
     }
     state.active = rid;
     try { await OBR.scene.setMetadata({ [NS_ACTIVE]: rid }); } catch (e) { /* */ }
@@ -244,25 +250,59 @@ async function send() {
 function stripInternal(u) { const o = Object.assign({}, u); delete o._room; delete o._roomName; return o; }
 
 // ตัวพาข้อมูล: รูปทรงเล็กจิ๋วโปร่งใส ล็อก/ไม่ถูกคลิก — ผู้เล่นทุกคนอ่านข้อมูลจาก metadata ได้
-function buildCarrier(unit, roomId, roomName) {
+function buildCarrier(unit, roomId, roomName, mine) {
   return buildShape().width(1).height(1).shapeType('RECTANGLE').fillOpacity(0).strokeOpacity(0).strokeWidth(0)
     .name('ข้อมูล: ' + unit.name).locked(true).disableHit(true).position({ x: 0, y: 0 })
-    .metadata({ [NS]: { roomId, roomName, unit } }).build();
+    .metadata({ [NS]: { roomId, roomName, unit }, [NS_MINE]: mine || emptyMine() }).build();
+}
+
+/* ---------- ข้อมูลตามข้ามซีน ----------
+   ตัวพาข้อมูลอยู่ในแต่ละฉาก (ซีน) แยกกัน → เครื่อง DM จำสำเนาไว้ (ล่าสุดชนะ) แล้วสร้าง/อัปเดตตัวพาในฉากใหม่ให้เอง
+   ต้องมี DM เปิดแผงนี้ค้างไว้ในฉากนั้น (ผู้เล่นสร้างตัวพาเองไม่ได้) */
+function loadCache() { try { return JSON.parse(store.get(LS.cache) || '{}') || {}; } catch (e) { return {}; } }
+let syncing = false;
+async function syncCache() {
+  if (!state.isGm || syncing) return;
+  syncing = true;
+  try {
+    if (!(await OBR.scene.isReady())) return;
+    const cache = loadCache(), ups = [], adds = []; let dirty = false;
+    Object.keys(state.units).forEach((id) => {
+      const u = stripInternal(state.units[id]), m = state.mine[id] || emptyMine(), c = cache[id], ut = u._t || 0, mt = m._t || 0;
+      if (!c || ut > c.ut || mt > c.mt) {
+        cache[id] = { unit: !c || ut >= c.ut ? u : c.unit, ut: Math.max(ut, c ? c.ut : 0), mine: !c || mt >= c.mt ? m : c.mine, mt: Math.max(mt, c ? c.mt : 0), room: state.units[id]._room, roomName: state.units[id]._roomName };
+        dirty = true;
+      }
+      const c2 = cache[id];
+      if (c2.ut > ut || c2.mt > mt) ups.push({ cid: state.carriers[id], unit: c2.ut > ut ? c2.unit : u, mine: c2.mt > mt ? c2.mine : m, room: state.units[id]._room, roomName: state.units[id]._roomName });
+    });
+    Object.keys(cache).forEach((id) => { if (!state.units[id]) adds.push(buildCarrier(cache[id].unit, cache[id].room, cache[id].roomName, cache[id].mine)); });
+    if (ups.length) await OBR.scene.items.updateItems(ups.map((x) => x.cid), (items) => items.forEach((it) => { const x = ups.find((y) => y.cid === it.id); it.metadata[NS] = { roomId: x.room, roomName: x.roomName, unit: x.unit }; it.metadata[NS_MINE] = x.mine; }));
+    if (adds.length) await OBR.scene.items.addItems(adds);
+    if (dirty) store.set(LS.cache, JSON.stringify(cache));
+  } catch (e) { /* ซิงก์ไม่สำเร็จ ลองใหม่เมื่อข้อมูลเปลี่ยนครั้งถัดไป */ } finally { syncing = false; }
 }
 
 OBR.onReady(async () => {
   app.addEventListener('click', onAct);
+  app.addEventListener('focusout', () => setTimeout(() => { if (pendingDraw && !typing()) draw(); }, 300));
   app.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.box) state.ui.open[d.dataset.box] = d.open; }, true);
   try { state.isGm = (await OBR.player.getRole()) === 'GM'; } catch (e) { state.isGm = false; }
-  const refresh = (items) => { readCarriers(items); draw(); };
+  // วาดใหม่เฉพาะเมื่อข้อมูลตัวละครเปลี่ยนจริง (ขยับตัวหมากในฉากก็ยิง onChange ทุกครั้ง)
+  let lastSig = '';
+  const refresh = (items) => {
+    const sig = JSON.stringify(items.filter((it) => it.metadata && it.metadata[NS]).map((it) => [it.id, it.metadata[NS], it.metadata[NS_MINE] || null]));
+    if (sig === lastSig) return;
+    lastSig = sig; readCarriers(items); redraw(); syncCache();
+  };
   try {
     const md = await OBR.scene.getMetadata(); state.active = (md && md[NS_ACTIVE]) || '';
-    OBR.scene.onMetadataChange((m) => { state.active = (m && m[NS_ACTIVE]) || ''; draw(); });
+    OBR.scene.onMetadataChange((m) => { state.active = (m && m[NS_ACTIVE]) || ''; redraw(); });
   } catch (e) { /* ไม่มีฉาก */ }
   try {
     if (await OBR.scene.isReady()) refresh(await OBR.scene.items.getItems());
     else draw();
-    OBR.scene.onReadyChange(async (ready) => { if (ready) refresh(await OBR.scene.items.getItems()); });
+    OBR.scene.onReadyChange(async (ready) => { lastSig = ''; if (ready) refresh(await OBR.scene.items.getItems()); });
     OBR.scene.items.onChange(refresh);
   } catch (e) { draw(); }
   if (state.isGm && store.get(LS.token)) { try { await loadRooms(); draw(); } catch (e) { state.gm.err = e.message; draw(); } }
