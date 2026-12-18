@@ -125,6 +125,7 @@ function draw() {
   let h = partyPicker();
   if (vis.length) {
     h += `<div class="who" role="tablist" aria-label="เลือกตัวละคร">${vis.map((u) => `<button type="button" role="tab" class="wh${u.id === state.selected ? ' on' : ''}" aria-selected="${u.id === state.selected}" data-act="who" data-id="${esc(u.id)}"><b>${esc(u.name)}</b><small>${esc(u.class)} ${esc(u.level)}</small></button>`).join('')}</div>`;
+    state.ui.isGm = state.isGm;
     h += renderUnit(state.units[state.selected], state.mine[state.selected], state.ui);
   } else h += renderUnit(null);
   if (state.toast) h += `<div class="err">${esc(state.toast)}</div>`;
@@ -162,6 +163,9 @@ function onAct(ev) {
       else if (m.used[id] > 0) m.used[id] -= 1;
     });
   }
+  // ทอยใหม่จาก DM: ใช้ (เอาออก) ได้ทุกคน · ให้เพิ่มได้เฉพาะ DM (ไม่ผ่านการตรวจนี้ = ไม่ทำอะไร)
+  if (act === 'rr-use') return saveMine(uid, (m) => { m.rr = Math.max(0, (parseInt(m.rr, 10) || 0) - 1); });
+  if (act === 'rr-add') { if (!state.isGm) return; return saveMine(uid, (m) => { m.rr = Math.min(3, (parseInt(m.rr, 10) || 0) + 1); }); }
   if (act === 'who') { state.selected = id; ui.editing = ''; ui.confirmDel = ''; return draw(); }
   if (act === 'cat') { ui.itemCat = id || ''; return draw(); }
   if (act === 'equip') {
