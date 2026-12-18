@@ -139,8 +139,9 @@ const plain = (list, empty, bonus) => (list.length ? list.map((s) => `<div class
 
 const grp = (title, n) => `<h3 class="grp">${esc(title)}${n === undefined ? '' : ' <em>' + n + '</em>'}</h3>`;
 const KIND_CLS = { good: 'k-good', bad: 'k-bad' };
+const USE_TH = { action: 'Action', bonus_action: 'Bonus Action', reaction: 'Reaction', movement: 'Movement', interaction: 'Interaction', passive: 'Passive' };
 function featRow(f, bonus) {
-  return `<div class="card ${KIND_CLS[f.kind] || ''}"><div class="t">${esc(f.name)}${f.uses ? ` <span class="muted small">(${esc(f.uses)})</span>` : ''}</div>${f.description ? `<div class="d">${esc(f.description)}</div>` : ''}${chips(diceOf(f.description).map((d) => withMod(d, bonus)), 'dice')}</div>`;
+  return `<div class="card ${KIND_CLS[f.kind] || ''}"><div class="t">${esc(f.name)}${f.useType && USE_TH[f.useType] ? ` <span class="chip use">${USE_TH[f.useType]}</span>` : ''}${f.uses ? ` <span class="muted small">(${esc(f.uses)})</span>` : ''}</div>${f.description ? `<div class="d">${esc(f.description)}</div>` : ''}${chips(diceOf(f.description).map((d) => withMod(d, bonus)), 'dice')}</div>`;
 }
 // ทักษะ: โบนัส = ตัวปรับค่าสถานะที่ใช้ + โบนัสความชำนาญ (ทักษะที่เลือกไว้ = ชำนาญ)
 function skillRow(k, u) {
@@ -168,15 +169,17 @@ export function renderUnit(u, mine, ui) {
   h += '</section>';
 
   // 1) ความสามารถติดตัว: คลาส / ข้อดีเผ่า / ข้อเสียเผ่า / ทักษะ (หัวข้อย่อย)
-  if (u.features || u.skills) {
+  if (u.features || u.skills || u.actions) {
     const cls = (u.features || []), good = (u.traits || []).filter((t) => t.kind === 'good'), bad = (u.traits || []).filter((t) => t.kind === 'bad'), sk = u.skills || [];
     let body = '';
+    const act = u.actions || [];
     if (cls.length) body += grp('ความสามารถคลาส', cls.length) + cls.map((f) => featRow(f)).join('');
+    if (act.length) body += grp('Action พิเศษ', act.length) + act.map((f) => featRow(f)).join('');
     if (good.length) body += grp('ข้อดีของเผ่า', good.length) + good.map((f) => featRow(f)).join('');
     if (bad.length) body += grp('ข้อเสียของเผ่า', bad.length) + bad.map((f) => featRow(f)).join('');
     if (sk.length) body += grp('ทักษะ', sk.length) + sk.map((k) => skillRow(k, u)).join('');
     if (!body) body = '<p class="empty">ยังไม่มี</p>';
-    h += box('features', 'ความสามารถติดตัว', cls.length + good.length + bad.length + sk.length, body, ui, 'features');
+    h += box('features', 'ความสามารถติดตัว', cls.length + act.length + good.length + bad.length + sk.length, body, ui, 'features');
   }
 
   // 2) สกิล/เวท รวมกล่องเดียว แบ่งหัวข้อย่อย
