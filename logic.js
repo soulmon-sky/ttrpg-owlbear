@@ -74,7 +74,7 @@ function rangeText(it) {
   return p;
 }
 
-export function emptyMine() { return { pins: {}, edits: {}, removed: {}, extras: [], equipped: {}, used: {}, coins: {} }; } // used = ช่องเวทที่ใช้ไปแล้วแยกตามระดับ
+export function emptyMine() { return { pins: {}, edits: {}, removed: {}, extras: [], equipped: {}, used: {}, coins: {}, rr: 0 }; } // used = ช่องเวทที่ใช้ไปแล้วแยกตามระดับ
 
 // ไอเทมที่แสดงจริง = ของจากเว็บ (ซ่อนที่ลบ, ทับด้วยที่แก้) + ของที่เพิ่มเอง; ที่ติดดาวขึ้นก่อน
 export function effectiveItems(u, mine) {
@@ -150,11 +150,22 @@ function itemCard(it, ui) {
     ${it.description ? `<div class="d">${esc(it.description)}</div>` : ''}${chips(atk.concat(dice), 'dice')}${chips(tags)}${wear}</div>`;
 }
 
+export const RR_MAX = 3;
+// รางวัลจาก DM = สิทธิ์ทอยใหม่ 3 ช่อง (ช่องสี่เหลี่ยมมนสีเหลือง) · DM กดช่องว่างเพื่อให้ ได้ทั้งเพิ่ม/เอาออก · ผู้เล่นกดช่องเหลืองเพื่อ "ใช้ = เอาออก" ได้อย่างเดียว เพิ่มเองไม่ได้
+function rerollBox(mine, ui) {
+  const n = Math.max(0, Math.min(RR_MAX, parseInt(mine && mine.rr, 10) || 0));
+  const slots = Array.from({ length: RR_MAX }, (_, i) => (i < n
+    ? '<button type="button" class="rr on" data-act="rr-use" aria-label="ใช้ทอยใหม่ (เอาออก 1 ช่อง)">↻</button>'
+    : ui.isGm ? '<button type="button" class="rr" data-act="rr-add" aria-label="ให้ทอยใหม่ 1 ช่อง"></button>' : '<span class="rr" aria-hidden="true"></span>')).join('');
+  const hint = ui.isGm ? 'DM: กดช่องว่างเพื่อให้ 1 ช่อง · กดช่องสีเหลืองเพื่อเอาออก' : (n ? 'กดช่องสีเหลืองเพื่อใช้ทอยใหม่ (ใช้แล้วช่องจะหายไป)' : 'ยังไม่มีรางวัลทอยใหม่จาก DM');
+  return box('reroll', 'รางวัลจาก DM · ทอยใหม่', n + '/' + RR_MAX, `<div class="rrs">${slots}</div><div class="small muted">${hint}</div>`, ui, 'reroll');
+}
+
 export const COINS = [['cp', 'เหรียญทองแดง'], ['sp', 'เหรียญเงิน'], ['gp', 'เหรียญทอง']];
 // ถุงเงิน: ชื่อเหรียญอยู่บน ช่องใส่เลขอยู่ล่าง (เก็บกับของที่ผู้เล่นแก้ ตามข้ามฉาก/เครื่อง)
 function coinBox(mine, ui) {
   const c = (mine && mine.coins) || {};
-  const body = '<div class="coins">' + COINS.map(([k, t]) => `<label class="coin"><span>${t}</span><input type="number" inputmode="numeric" min="0" max="999999" step="1" class="coin-in" data-coin="${k}" value="${esc(Math.max(0, parseInt(c[k], 10) || 0))}" aria-label="${t}"></label>`).join('') + '</div>';
+  const body = '<div class="coin-row">' + COINS.map(([k, t]) => `<label class="coin"><span>${t}</span><input type="number" inputmode="numeric" min="0" max="999999" step="1" class="coin-in" data-coin="${k}" value="${esc(Math.max(0, parseInt(c[k], 10) || 0))}" aria-label="${t}"></label>`).join('') + '</div>';
   return box('coins', 'ถุงเงิน', null, body, ui, 'coins');
 }
 
@@ -206,6 +217,7 @@ export function renderUnit(u, mine, ui) {
   else if (u.speedNote) h += `<div class="small muted">${esc(u.speedNote)}</div>`;
   if (u.stats) h += '<div class="stats">' + u.stats.map((s) => `<div class="stat"><b>${esc(s.abbr)}</b><span>${esc(s.value)}</span><em>${esc(s.mod)}</em></div>`).join('') + '</div>';
   h += '</section>';
+  h += rerollBox(mine, ui);
 
   // 1) ความสามารถติดตัว: คลาส / ข้อดีเผ่า / ข้อเสียเผ่า / ทักษะ (หัวข้อย่อย)
   if (u.features || u.skills || u.actions) {
