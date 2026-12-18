@@ -348,6 +348,13 @@ async function maybeAutoSend() {
 
 OBR.onReady(async () => {
   app.addEventListener('click', onAct);
+  // ถุงเงิน: พิมพ์เลขแล้วออกจากช่อง/กด Enter = บันทึก (0–999999)
+  app.addEventListener('change', (ev) => {
+    const el = ev.target.closest && ev.target.closest('[data-coin]');
+    if (!el) return;
+    const n = Math.max(0, Math.min(999999, parseInt(el.value, 10) || 0)), k = el.dataset.coin;
+    saveMine(state.selected, (m) => { m.coins = m.coins || {}; m.coins[k] = n; });
+  });
   app.addEventListener('focusout', () => setTimeout(() => { if (pendingDraw && !typing()) draw(); }, 300));
   app.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.box) state.ui.open[d.dataset.box] = d.open; }, true);
   try { state.isGm = (await OBR.player.getRole()) === 'GM'; } catch (e) { state.isGm = false; }
