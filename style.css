@@ -118,7 +118,14 @@ details.box > summary em { font-style: normal; font-size: .85rem; background: #3
 .wear.cast{display:block;margin-top:.5rem;width:100%}
 
 /* ถุงเงิน: ชื่อเหรียญบน ช่องเลขล่าง */
-.coins{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
+.coin-row{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
 .coin{display:flex;flex-direction:column;gap:.25rem;align-items:stretch;font-size:.85em}
 .coin span{text-align:center}
 .coin-in{width:100%;min-width:0;box-sizing:border-box;text-align:center;font:inherit;font-size:1.05em;padding:.4rem .2rem}
+
+/* รางวัลจาก DM: ช่องทอยใหม่ 3 ช่อง สี่เหลี่ยมมนสีเหลือง */
+.rrs{display:flex;gap:.6rem;margin:.25rem 0 .4rem}
+.rr{width:2.7rem;height:2.7rem;box-sizing:border-box;padding:0;border-radius:.65rem;border:2px solid #b8860b;background:transparent;display:inline-flex;align-items:center;justify-content:center;font-size:1.35rem;line-height:1;color:#5a4300}
+.rr.on{background:#f4c430;box-shadow:0 2px 0 #8a6508;cursor:pointer}
+button.rr:not(.on){cursor:pointer;opacity:.75}
+span.rr{opacity:.4}
