@@ -1,5 +1,5 @@
 import OBR, { buildShape } from 'https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm';
-import { NS, NS_MINE, NS_ACTIVE, NS_ROOM, SECTIONS, esc, mergeUnit, renderUnit, emptyMine, effectiveItems } from './logic.js';
+import { NS, NS_MINE, NS_ACTIVE, NS_ROOM, NS_ROOM_MINE, SECTIONS, esc, mergeUnit, renderUnit, emptyMine, effectiveItems } from './logic.js';
 
 const app = document.getElementById('app');
 const LS = { url: 'ttrpg.gasUrl', token: 'ttrpg.token', room: 'ttrpg.room', cache: 'ttrpg.cache' };
@@ -28,6 +28,31 @@ async function pushRoomMeta() {
   const url = store.get(LS.url), room = store.get(LS.room);
   if (!url) return;
   try { await OBR.room.setMetadata({ [NS_ROOM]: { url, room } }); } catch (e) { /* ไม่มีสิทธิ์เขียนห้อง: ใช้เครื่องนี้ต่อได้ */ }
+}
+
+// ของที่ผู้เล่นแก้ในแผง (mine) สำรองไว้ที่ห้อง Owlbear ให้ตามไปทุกเครื่อง/ทุกซีน — ห้องเก็บได้รวมไม่ถึง 16kB เลยเก็บแค่ ~12kB (ตัวที่แก้ล่าสุดก่อน เกินงบก็ข้าม)
+let lastRoomMine = '';
+async function pushRoomMine(cache) {
+  if (!state.isGm) return;
+  const ids = Object.keys(cache).filter((id) => cache[id].mt).sort((a, b) => cache[b].mt - cache[a].mt);
+  const out = {}; let size = 2;
+  for (const id of ids) { const n = new TextEncoder().encode(JSON.stringify(cache[id].mine)).length + id.length + 6; if (size + n > 12000) continue; out[id] = cache[id].mine; size += n; }
+  const sig = JSON.stringify(out);
+  if (sig === lastRoomMine) return;
+  lastRoomMine = sig;
+  try { await OBR.room.setMetadata({ [NS_ROOM_MINE]: out }); } catch (e) { /* ไม่มีสิทธิ์เขียนห้อง: ยังมีสำเนาในเครื่องนี้ */ }
+}
+async function pullRoomMine() {
+  try {
+    const all = (await OBR.room.getMetadata())[NS_ROOM_MINE] || {};
+    const cache = loadCache(); let dirty = false;
+    Object.keys(all).forEach((id) => {
+      const m = all[id], mt = m._t || 0, c = cache[id];
+      if (!c) { cache[id] = { unit: null, ut: 0, mine: m, mt, room: '', roomName: '' }; dirty = true; }
+      else if (mt > c.mt) { c.mine = m; c.mt = mt; dirty = true; }
+    });
+    if (dirty) store.set(LS.cache, JSON.stringify(cache));
+  } catch (e) { /* ไม่มีข้อมูลห้อง */ }
 }
 
 async function call(action, payload) {
@@ -293,10 +318,10 @@ async function syncCache() {
       const c2 = cache[id];
       if (c2.ut > ut || c2.mt > mt) ups.push({ cid: state.carriers[id], unit: c2.ut > ut ? c2.unit : u, mine: c2.mt > mt ? c2.mine : m, room: state.units[id]._room, roomName: state.units[id]._roomName });
     });
-    Object.keys(cache).forEach((id) => { if (!state.units[id]) adds.push(buildCarrier(cache[id].unit, cache[id].room, cache[id].roomName, cache[id].mine)); });
+    Object.keys(cache).forEach((id) => { if (!state.units[id] && cache[id].unit) adds.push(buildCarrier(cache[id].unit, cache[id].room, cache[id].roomName, cache[id].mine)); });
     if (ups.length) await OBR.scene.items.updateItems(ups.map((x) => x.cid), (items) => items.forEach((it) => { const x = ups.find((y) => y.cid === it.id); it.metadata[NS] = { roomId: x.room, roomName: x.roomName, unit: x.unit }; it.metadata[NS_MINE] = x.mine; }));
     if (adds.length) await OBR.scene.items.addItems(adds);
-    if (dirty) store.set(LS.cache, JSON.stringify(cache));
+    if (dirty) { store.set(LS.cache, JSON.stringify(cache)); pushRoomMine(cache); }
   } catch (e) { /* ซิงก์ไม่สำเร็จ ลองใหม่เมื่อข้อมูลเปลี่ยนครั้งถัดไป */ } finally { syncing = false; }
 }
 
@@ -317,6 +342,7 @@ OBR.onReady(async () => {
   app.addEventListener('focusout', () => setTimeout(() => { if (pendingDraw && !typing()) draw(); }, 300));
   app.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.box) state.ui.open[d.dataset.box] = d.open; }, true);
   try { state.isGm = (await OBR.player.getRole()) === 'GM'; } catch (e) { state.isGm = false; }
+  if (state.isGm) await pullRoomMine();
   // วาดใหม่เฉพาะเมื่อข้อมูลตัวละครเปลี่ยนจริง (ขยับตัวหมากในฉากก็ยิง onChange ทุกครั้ง)
   let lastSig = '';
   const refresh = (items) => {
