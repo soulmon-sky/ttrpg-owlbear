@@ -27,14 +27,43 @@ export function withMod(dice, mod) {
   if (!mod || /[+-]\d/.test(dice)) return dice;
   return dice + (mod > 0 ? '+' : '-') + Math.abs(mod);
 }
-// อาวุธ: มีระยะยิง → DEX, มีคุณสมบัติ Finesse → ค่าที่สูงกว่าระหว่าง STR/DEX, นอกนั้น STR
+// อาวุธ: ใช้ damage_ability ของชีต (STR / DEX / STR_OR_DEX = ค่าที่สูงกว่า); ถ้าชีตไม่ระบุ → มีระยะยิงและไม่มี reach = DEX, Finesse = ค่าที่สูงกว่า, นอกนั้น STR
 export function weaponMod(it, mods) {
   const m = mods || {};
   const str = m.STR || 0, dex = m.DEX || 0;
-  if (it.rangeNormal) return dex;
+  const a = String(it.damageAbility || '').toUpperCase();
+  if (a === 'STR') return str;
+  if (a === 'DEX') return dex;
+  if (a === 'STR_OR_DEX') return Math.max(str, dex);
+  if (it.rangeNormal && !it.reach) return dex;
   if (/finesse/i.test(String(it.properties || ''))) return Math.max(str, dex);
   return str;
 }
+// ชีตเวท/สกิลไม่มีช่องบอกชนิด → อ่านจากข้อความ: โจมตีเวท = ทอย d20 โจมตี · ให้เป้าหมายเซฟ = มีคำว่า Save/ทอยป้องกัน ร่วมกับ "ไม่ผ่าน" หรือ "ต้อง ... Save"
+export function castKind(desc) {
+  const t = String(desc || '');
+  const saveWord = /Saving Throw|Save\b|ทอยป้องกัน/i.test(t);
+  return {
+    atk: /โจมตีเวท|(?<!ร่าย)เวทโจมตี|Spell Attack/i.test(t), // (?<!ร่าย) กัน "ร่ายเวทโจมตี" ที่แปลว่าใช้ค่าร่ายเวทตีด้วยอาวุธ
+    save: saveWord && (/ไม่ผ่าน/.test(t) || /ต้อง\s*(?:Saving Throw|Save\b|ทอยป้องกัน)/i.test(t))
+  };
+}
+// ลูกเต๋าของเวท: บวกตัวปรับค่าร่ายเวทเฉพาะตัวที่ข้อความเขียนว่า "+ ค่าร่ายเวท" (เวทโจมตีทั่วไปแสดงลูกเต๋าเปล่าตามกฎ)
+export function spellDice(desc, bonus) {
+  const out = [], re = /\b(\d*d\d+(?:\s?[+-]\s?\d+)?)(\s*\+\s*ค่าร่ายเวท)?/gi;
+  let m;
+  while ((m = re.exec(String(desc || '')))) {
+    let d = m[1].replace(/\s+/g, '');
+    if (m[2]) d = withMod(d, bonus);
+    if (out.indexOf(d) < 0) out.push(d);
+  }
+  return out;
+}
+const castChips = (desc, bonus, cx) => {
+  const k = castKind(desc), list = [];
+  if (cx && cx.ab) { if (k.atk) list.push('โจมตีเวท ' + sg(bonus + cx.pb)); if (k.save) list.push('DC ' + (8 + bonus + cx.pb)); }
+  return list.concat(spellDice(desc, bonus));
+};
 const baseOf = (d) => String(d).replace(/[+-]\d+$/, '');
 const chips = (list, cls) => (list.length ? '<div class="chips">' + list.map((c) => `<span class="chip ${cls || ''}">${esc(c)}</span>`).join('') + '</div>' : '');
 
@@ -45,7 +74,7 @@ function rangeText(it) {
   return p;
 }
 
-export function emptyMine() { return { pins: {}, edits: {}, removed: {}, extras: [], equipped: {}, used: {} }; } // used = ช่องเวทที่ใช้ไปแล้วแยกตามระดับ
+export function emptyMine() { return { pins: {}, edits: {}, removed: {}, extras: [], equipped: {}, used: {}, coins: {} }; } // used = ช่องเวทที่ใช้ไปแล้วแยกตามระดับ
 
 // ไอเทมที่แสดงจริง = ของจากเว็บ (ซ่อนที่ลบ, ทับด้วยที่แก้) + ของที่เพิ่มเอง; ที่ติดดาวขึ้นก่อน
 export function effectiveItems(u, mine) {
@@ -106,7 +135,7 @@ function itemCard(it, ui) {
   if (ui.editing === it._id) return editForm(it, id);
   const wm = it.damage ? weaponMod(it, ui.mods) : 0;
   const pb = profBonus(ui.level);
-  const atk = it.damage ? [`โจมตี ${sg(wm + pb)}`] : [];
+  const atk = it.damage ? [it.proficient === false ? `โจมตี ${sg(wm)} (ไม่ชำนาญ)` : `โจมตี ${sg(wm + pb)}`] : [];
   const dmg = diceOf(it.damage || '').map((d) => withMod(d, wm));
   const dmgBase = diceOf(it.damage || '').map(baseOf);
   const dice = dmg.concat(diceOf(it.description || '').filter((d) => dmgBase.indexOf(baseOf(d)) < 0));
@@ -119,6 +148,14 @@ function itemCard(it, ui) {
     <div class="t">${esc(it.name)}${it.qty > 1 ? `<span class="q">×${esc(it.qty)}</span>` : ''}${it._own ? ' <span class="tag">เพิ่มเอง</span>' : ''}</div>
     <div class="acts"><button class="ic" data-act="edit" data-id="${id}" aria-label="แก้ไข">✎</button>${confirm ? `<button class="ic bad" data-act="del-yes" data-id="${id}">ลบ?</button><button class="ic" data-act="del-no">✕</button>` : `<button class="ic" data-act="del" data-id="${id}" aria-label="ลบ">🗑</button>`}</div></div>
     ${it.description ? `<div class="d">${esc(it.description)}</div>` : ''}${chips(atk.concat(dice), 'dice')}${chips(tags)}${wear}</div>`;
+}
+
+export const COINS = [['cp', 'เหรียญทองแดง'], ['sp', 'เหรียญเงิน'], ['gp', 'เหรียญทอง']];
+// ถุงเงิน: ชื่อเหรียญอยู่บน ช่องใส่เลขอยู่ล่าง (เก็บกับของที่ผู้เล่นแก้ ตามข้ามฉาก/เครื่อง)
+function coinBox(mine, ui) {
+  const c = (mine && mine.coins) || {};
+  const body = '<div class="coins">' + COINS.map(([k, t]) => `<label class="coin"><span>${t}</span><input type="number" inputmode="numeric" min="0" max="999999" step="1" class="coin-in" data-coin="${k}" value="${esc(Math.max(0, parseInt(c[k], 10) || 0))}" aria-label="${t}"></label>`).join('') + '</div>';
+  return box('coins', 'ถุงเงิน', null, body, ui, 'coins');
 }
 
 function editForm(it, id) {
@@ -137,7 +174,7 @@ function box(key, title, count, body, ui, cls) {
 
 // "ต้อง: พูด (V) + ทำท่า (S) + ของ (M)" ท้ายคำอธิบายเวท → ป้ายกำกับ (ไม่มี = ไม่แสดง)
 const compOf = (d) => { const m = /ต้อง:\s*(.*)$/.exec(String(d || '')); const t = m ? m[1] : ''; return [['(V)', '🗣 ต้องพูด'], ['(S)', '✋ ต้องใช้มือทำท่า'], ['(M)', '🎒 ต้องมีของ']].filter((x) => t.indexOf(x[0]) >= 0).map((x) => x[1]); };
-const plain = (list, empty, bonus) => (list.length ? list.map((s) => `<div class="card"><div class="t">${esc(s.name)}${s.uses ? ` <span class="muted small">(${esc(s.uses)})</span>` : ''}${s.level !== undefined && s.type !== undefined ? ` <span class="muted small">${s.level ? 'เลเวล ' + esc(s.level) : 'Cantrip'}</span>` : ''}</div>${s.description ? `<div class="d">${esc(s.description)}</div>` : ''}${chips(diceOf(s.description).map((d) => withMod(d, bonus)), 'dice')}${chips(compOf(s.description), 'comp')}</div>`).join('') : `<p class="empty">${empty}</p>`);
+const plain = (list, empty, bonus, cx) => (list.length ? list.map((s) => `<div class="card"><div class="t">${esc(s.name)}${s.uses ? ` <span class="muted small">(${esc(s.uses)})</span>` : ''}${s.level !== undefined && s.type !== undefined ? ` <span class="muted small">${s.level ? 'เลเวล ' + esc(s.level) : 'Cantrip'}</span>` : ''}</div>${s.description ? `<div class="d">${esc(s.description)}</div>` : ''}${chips(castChips(s.description, bonus, cx), 'dice')}${chips(compOf(s.description), 'comp')}</div>`).join('') : `<p class="empty">${empty}</p>`);
 
 const grp = (title, n) => `<h3 class="grp">${esc(title)}${n === undefined ? '' : ' <em>' + n + '</em>'}</h3>`;
 const KIND_CLS = { good: 'k-good', bad: 'k-bad' };
@@ -187,6 +224,7 @@ export function renderUnit(u, mine, ui) {
   // 2) สกิล/เวท รวมกล่องเดียว แบ่งหัวข้อย่อย
   if (u.spells || u.skins) {
     const sBonus = u.spellAbility && u.mods ? (u.mods[u.spellAbility] || 0) : 0;
+    const cx = { ab: !!(u.spellAbility && u.mods), pb: profBonus(u.level) };
     const slotOf = {};
     (u.spellSlots || []).forEach((x) => { slotOf[x.level] = x.count; });
     const groups = {};
@@ -194,16 +232,17 @@ export function renderUnit(u, mine, ui) {
     const keys = Object.keys(groups).map(Number).sort((a, b) => a - b);
     let body = '';
     if (u.spells && u.spellAbility && u.mods) body += `<div class="small muted">ค่าร่ายเวท ${esc(u.spellAbility)}: โจมตีเวท ${sg(sBonus + profBonus(u.level))} · DC ${8 + sBonus + profBonus(u.level)}</div>`;
-    if ((u.skins || []).length) body += grp('สกิล', u.skins.length) + plain(u.skins, '', 0);
+    else if ((u.spells || []).length && !u.spellAbility) body += '<div class="small muted">ยังไม่ได้ตั้งค่าร่ายเวทของคลาสนี้ (คอลัมน์ spell_ability ในชีต Classes) จึงยังไม่โชว์โบนัสโจมตีเวท/DC</div>';
+    if ((u.skins || []).length) body += grp('สกิล', u.skins.length) + plain(u.skins, '', sBonus, cx);
     const used = (mine && mine.used) || {};
     let anyUsed = false;
     keys.forEach((k) => {
-      if (k === 0) { body += grp('Cantrip · ไม่ใช้ช่องเวท', groups[k].length) + plain(groups[k], '', sBonus); return; }
+      if (k === 0) { body += grp('Cantrip · ไม่ใช้ช่องเวท', groups[k].length) + plain(groups[k], '', sBonus, cx); return; }
       const total = slotOf[k], u0 = Math.min(used[k] || 0, total || 0), left = total === undefined ? null : Math.max(0, total - u0);
       if (u0) anyUsed = true;
       const title = `Spell ระดับ ${k} · ช่องเวทเหลือ ${left === null ? '–' : left + '/' + total}`;
       const cast = (html) => html.replace(/<\/div>$/, `<button class="wear cast" data-act="cast" data-id="${k}"${left ? '' : ' disabled'}>${left === null ? 'ไม่มีช่องเวทระดับนี้' : left ? '✦ ใช้เวท (ตัดช่อง 1)' : 'ช่องเวทหมดแล้ว'}</button></div>`);
-      body += grp(title, groups[k].length) + groups[k].map((sp) => cast(plain([sp], '', sBonus))).join('') + (u0 ? `<button class="wear" data-act="uncast" data-id="${k}">↩ คืนช่องระดับ ${k} 1 ช่อง</button>` : '');
+      body += grp(title, groups[k].length) + groups[k].map((sp) => cast(plain([sp], '', sBonus, cx))).join('') + (u0 ? `<button class="wear" data-act="uncast" data-id="${k}">↩ คืนช่องระดับ ${k} 1 ช่อง</button>` : '');
     });
     if (anyUsed) body += '<button class="wear" data-act="rest">☾ พักยาว (คืนช่องเวททั้งหมด)</button>';
     if (!body) body = '<p class="empty">ยังไม่มี</p>';
@@ -220,5 +259,6 @@ export function renderUnit(u, mine, ui) {
       + (ui.editing === 'new' ? editForm({ qty: 1 }, 'new') : '<button class="add" data-act="add">＋ เพิ่มของ</button>');
     h += box('items', 'ไอเทม', list.length, body, ui, 'items');
   }
+  h += coinBox(mine, ui);
   return h;
 }
