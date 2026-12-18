@@ -114,3 +114,5 @@ details.box > summary em { font-style: normal; font-size: .85rem; background: #3
 .wh small{color:var(--muted);font-size:.75rem;font-weight:400}
 .wh.on{background:var(--ink);color:var(--paper);border-color:var(--red)}
 .wh.on small{color:var(--paper2)}
+.wear:disabled{opacity:.5;cursor:not-allowed}
+.wear.cast{display:block;margin-top:.5rem;width:100%}
