@@ -45,7 +45,7 @@ function rangeText(it) {
   return p;
 }
 
-export function emptyMine() { return { pins: {}, edits: {}, removed: {}, extras: [], equipped: {} }; }
+export function emptyMine() { return { pins: {}, edits: {}, removed: {}, extras: [], equipped: {}, used: {} }; } // used = ช่องเวทที่ใช้ไปแล้วแยกตามระดับ
 
 // ไอเทมที่แสดงจริง = ของจากเว็บ (ซ่อนที่ลบ, ทับด้วยที่แก้) + ของที่เพิ่มเอง; ที่ติดดาวขึ้นก่อน
 export function effectiveItems(u, mine) {
@@ -195,10 +195,17 @@ export function renderUnit(u, mine, ui) {
     let body = '';
     if (u.spells && u.spellAbility && u.mods) body += `<div class="small muted">ค่าร่ายเวท ${esc(u.spellAbility)}: โจมตีเวท ${sg(sBonus + profBonus(u.level))} · DC ${8 + sBonus + profBonus(u.level)}</div>`;
     if ((u.skins || []).length) body += grp('สกิล', u.skins.length) + plain(u.skins, '', 0);
+    const used = (mine && mine.used) || {};
+    let anyUsed = false;
     keys.forEach((k) => {
-      const title = k === 0 ? 'Cantrip · ไม่ใช้ช่องเวท' : `Spell ระดับ ${k} · มีช่องเวท ${slotOf[k] === undefined ? '–' : slotOf[k]} ช่อง`;
-      body += grp(title, groups[k].length) + plain(groups[k], '', sBonus);
+      if (k === 0) { body += grp('Cantrip · ไม่ใช้ช่องเวท', groups[k].length) + plain(groups[k], '', sBonus); return; }
+      const total = slotOf[k], u0 = Math.min(used[k] || 0, total || 0), left = total === undefined ? null : Math.max(0, total - u0);
+      if (u0) anyUsed = true;
+      const title = `Spell ระดับ ${k} · ช่องเวทเหลือ ${left === null ? '–' : left + '/' + total}`;
+      const cast = (html) => html.replace(/<\/div>$/, `<button class="wear cast" data-act="cast" data-id="${k}"${left ? '' : ' disabled'}>${left === null ? 'ไม่มีช่องเวทระดับนี้' : left ? '✦ ใช้เวท (ตัดช่อง 1)' : 'ช่องเวทหมดแล้ว'}</button></div>`);
+      body += grp(title, groups[k].length) + groups[k].map((sp) => cast(plain([sp], '', sBonus))).join('') + (u0 ? `<button class="wear" data-act="uncast" data-id="${k}">↩ คืนช่องระดับ ${k} 1 ช่อง</button>` : '');
     });
+    if (anyUsed) body += '<button class="wear" data-act="rest">☾ พักยาว (คืนช่องเวททั้งหมด)</button>';
     if (!body) body = '<p class="empty">ยังไม่มี</p>';
     h += box('spells', 'สกิล/เวท', (u.skins || []).length + (u.spells || []).length, body, ui, 'spells');
   }
