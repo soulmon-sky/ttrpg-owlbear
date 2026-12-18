@@ -2,6 +2,7 @@
 export const NS = 'th.ttrpg.sheet/unit';       // ข้อมูลที่ DM ส่งมาจากเว็บ
 export const NS_MINE = 'th.ttrpg.sheet/mine';  // สิ่งที่แก้/ติดดาว/เพิ่มเองใน Owlbear (ไม่ถูกทับเมื่อ DM ส่งใหม่)
 export const NS_ROOM = 'th.ttrpg.sheet/link'; // ลิงก์เว็บแอป+ปาร์ตี้ที่ใช้อยู่ (เก็บที่ห้อง Owlbear)
+export const NS_ROOM_MINE = 'th.ttrpg.sheet/mine-all'; // สำเนาของที่ผู้เล่นแก้ในแผง (เก็บที่ห้อง Owlbear ตามข้ามเครื่อง ขนาดจำกัด)
 export const NS_ACTIVE = 'th.ttrpg.sheet/active'; // ปาร์ตี้ที่กำลังแสดง (เก็บในฉาก)
 export const SECTIONS = [
   ['stats', 'ค่าสถานะ'], ['items', 'ไอเทม'], ['spells', 'เวทมนตร์'],
