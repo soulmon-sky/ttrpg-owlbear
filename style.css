@@ -13,6 +13,7 @@ button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--edge); }
 button.go { background: var(--green); color: #fff; }
 button:disabled { opacity: .55; cursor: default; }
 label.row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.party-now { margin: 0 0 8px; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.08); font-size: 13px; }
 .pick { margin-bottom: 10px; }
 .pick label { display: block; font-weight: 700; margin-bottom: 4px; }
 .head { background: linear-gradient(#e0d0a4, var(--paper2)); border: 4px solid var(--edge); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
