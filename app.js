@@ -80,7 +80,16 @@ function readCarriers(items) {
 function activeRoom() {
   const rooms = Array.from(new Set(Object.values(state.units).map((u) => u._room)));
   if (state.active && rooms.indexOf(state.active) >= 0) return state.active;
-  return rooms[0] || '';
+  // DM ยังไม่ได้ตั้ง/เครื่องนี้ยังอ่านค่าไม่ทัน: ใช้ปาร์ตี้ที่ "ส่งล่าสุด" (ตรงกับที่ DM ส่งเข้าฉากล่าสุด) ไม่ใช่ตัวแรกในรายการ — กันผู้เล่นบางคนเห็นปาร์ตี้อื่น
+  const newest = (r) => Math.max.apply(null, Object.values(state.units).filter((u) => u._room === r).map((u) => u._t || 0));
+  return rooms.slice().sort((a, b) => newest(b) - newest(a))[0] || '';
+}
+function partyName() {
+  const r = activeRoom(), u = Object.values(state.units).filter((x) => x._room === r)[0];
+  return u ? (u._roomName || u._room) : '';
+}
+async function pullActive() {   // อ่านปาร์ตี้ที่ DM ตั้งไว้ในฉากใหม่ (ฉากอาจยังไม่พร้อมตอนเปิดแผงครั้งแรก)
+  try { const md = await OBR.scene.getMetadata(); state.active = (md && md[NS_ACTIVE]) || ''; } catch (e) { /* ไม่มีฉาก */ }
 }
 function visibleUnits() {
   const r = activeRoom();
@@ -124,6 +133,7 @@ function draw() {
   if (!vis.some((u) => u.id === state.selected)) state.selected = (vis[0] || {}).id || '';
   let h = partyPicker();
   if (vis.length) {
+    h += `<div class="party-now">ปาร์ตี้: <b>${esc(partyName())}</b></div>`;
     h += `<div class="who" role="tablist" aria-label="เลือกตัวละคร">${vis.map((u) => `<button type="button" role="tab" class="wh${u.id === state.selected ? ' on' : ''}" aria-selected="${u.id === state.selected}" data-act="who" data-id="${esc(u.id)}"><b>${esc(u.name)}</b><small>${esc(u.class)} ${esc(u.level)}</small></button>`).join('')}</div>`;
     state.ui.isGm = state.isGm;
     h += renderUnit(state.units[state.selected], state.mine[state.selected], state.ui);
@@ -371,13 +381,13 @@ OBR.onReady(async () => {
     lastSig = sig; readCarriers(items); redraw(); syncCache().then(() => setTimeout(maybeAutoSend, 1200));
   };
   try {
-    const md = await OBR.scene.getMetadata(); state.active = (md && md[NS_ACTIVE]) || '';
+    await pullActive();
     OBR.scene.onMetadataChange((m) => { state.active = (m && m[NS_ACTIVE]) || ''; redraw(); });
   } catch (e) { /* ไม่มีฉาก */ }
   try {
     if (await OBR.scene.isReady()) refresh(await OBR.scene.items.getItems());
     else draw();
-    OBR.scene.onReadyChange(async (ready) => { lastSig = ''; autoDone = false; if (ready) refresh(await OBR.scene.items.getItems()); });
+    OBR.scene.onReadyChange(async (ready) => { lastSig = ''; autoDone = false; if (ready) { await pullActive(); refresh(await OBR.scene.items.getItems()); } });
     OBR.scene.items.onChange(refresh);
   } catch (e) { draw(); }
   if (state.isGm) { await pullRoomMeta(); pushRoomMeta(); }
