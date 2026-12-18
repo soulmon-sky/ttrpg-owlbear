@@ -1,6 +1,7 @@
 // ส่วนที่ไม่แตะ OBR — ทดสอบด้วย node ได้
 export const NS = 'th.ttrpg.sheet/unit';       // ข้อมูลที่ DM ส่งมาจากเว็บ
 export const NS_MINE = 'th.ttrpg.sheet/mine';  // สิ่งที่แก้/ติดดาว/เพิ่มเองใน Owlbear (ไม่ถูกทับเมื่อ DM ส่งใหม่)
+export const NS_ROOM = 'th.ttrpg.sheet/link'; // ลิงก์เว็บแอป+ปาร์ตี้ที่ใช้อยู่ (เก็บที่ห้อง Owlbear)
 export const NS_ACTIVE = 'th.ttrpg.sheet/active'; // ปาร์ตี้ที่กำลังแสดง (เก็บในฉาก)
 export const SECTIONS = [
   ['stats', 'ค่าสถานะ'], ['items', 'ไอเทม'], ['spells', 'เวทมนตร์'],
@@ -152,7 +153,7 @@ function skillRow(k, u) {
 
 export function renderUnit(u, mine, ui) {
   ui = Object.assign({ open: {}, editing: '', confirmDel: '', itemCat: '' }, ui || {});
-  if (!u) return '<p class="empty">ยังไม่มีข้อมูลตัวละคร<br>ให้ DM เปิดแผงนี้ในฉากนี้ ถ้าเคยส่งแล้วข้อมูลจะตามมาเอง<br>ถ้ายังไม่เคย ให้ DM กดส่งข้อมูลจากแผงนี้</p>';
+  if (!u) return '<p class="empty">ยังไม่มีข้อมูลตัวละคร<br>ให้ DM เปิดแผงนี้ในฉากนี้ ถ้าเคยล็อกอินไว้แล้วข้อมูลจะตามมาเอง<br>ถ้ายังไม่เคย ให้ DM ล็อกอินและกดส่งข้อมูลจากแผงนี้ (ครั้งเดียว ลิงก์กับปาร์ตี้จะจำไว้ให้ทั้งแคมเปญ)</p>';
   ui.mods = u.mods || null; ui.level = u.level; // itemCard ใช้บวกลูกเต๋า/โจมตี
   const list = u.items ? effectiveItems(u, mine) : [];
   const worn = list.filter((i) => i._eq);
