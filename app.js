@@ -153,6 +153,15 @@ function onAct(ev) {
   if (!b) return;
   const act = b.dataset.act, id = b.dataset.id, uid = state.selected, ui = state.ui;
   if (act === 'pin') return saveMine(uid, (m) => { if (m.pins[id]) delete m.pins[id]; else m.pins[id] = 1; });
+  if (act === 'cast' || act === 'uncast' || act === 'rest') {
+    const slot = ((state.units[uid] || {}).spellSlots || []).find((x) => String(x.level) === String(id));
+    return saveMine(uid, (m) => {
+      m.used = m.used || {};
+      if (act === 'rest') m.used = {};
+      else if (act === 'cast') { if (slot && (m.used[id] || 0) < slot.count) m.used[id] = (m.used[id] || 0) + 1; }
+      else if (m.used[id] > 0) m.used[id] -= 1;
+    });
+  }
   if (act === 'who') { state.selected = id; ui.editing = ''; ui.confirmDel = ''; return draw(); }
   if (act === 'cat') { ui.itemCat = id || ''; return draw(); }
   if (act === 'equip') {
